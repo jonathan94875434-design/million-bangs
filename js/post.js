@@ -6,9 +6,9 @@ import { INSIDE } from './inside.js';
 // 倉庫裡的煙是真的一團一團、有厚薄、會被窗戶的陽光、吊燈和爆炸的火光照亮的體積，不是一層灰。
 // pr = 解析度倍率上限、shadow = 陰影貼圖、msaa = 反鋸齒、ao = 接觸陰影看幾個方向、vol = 體積煙沿視線取幾個點、vr = 體積煙的解析度比例、parts = 紙屑和火花的數量倍率
 export const QUALITY = {
-  low: { name: '低', pr: 1, shadow: 1024, msaa: 0, ao: 0, vol: 10, vr: 0.2, parts: 0.4 },
-  medium: { name: '中', pr: 1.25, shadow: 2048, msaa: 2, ao: 1, vol: 18, vr: 0.25, parts: 0.7 },
-  high: { name: '高', pr: 1.5, shadow: 4096, msaa: 4, ao: 2, vol: 28, vr: 0.25, parts: 1 },
+  low: { name: '最快', pr: 1, shadow: 1024, msaa: 0, ao: 0, vol: 10, vr: 0.2, parts: 0.4 },
+  medium: { name: '流暢', pr: 1.25, shadow: 2048, msaa: 0, ao: 1, vol: 14, vr: 0.2, parts: 0.7 },
+  high: { name: '畫質', pr: 1.5, shadow: 4096, msaa: 2, ao: 2, vol: 24, vr: 0.25, parts: 1 },
   min: { name: '最低', pr: 0.5, shadow: 0, msaa: 0, ao: 0, vol: 4, vr: 0.12, parts: 0.1 },   // 自動測試用（沒有顯示卡）
 };
 export const N_LAMP = 6, N_FLASH = 5, N_PUFF = 14, N_SHOCK = 3;
@@ -86,14 +86,21 @@ void main() { float z = texture2D(tZ, vUv).g, w = 0.; vec4 s = vec4(0.); for (in
 const F_EXPO = `uniform sampler2D tSrc, tVol, tOld; uniform float uK; varying vec2 vUv;
 void main() { float s = 0.; for (int y = 0; y < 5; y++) for (int x = 0; x < 7; x++) { vec2 p = (vec2(float(x), float(y)) + .5) / vec2(7., 5.); vec4 q = texture2D(tVol, p); s += log(max(dot(min(texture2D(tSrc, p).rgb * q.a + q.rgb, vec3(3.)), vec3(.2126, .7152, .0722)), .01)); } float t = clamp(pow(.19 / exp(s / 35.), .5), .5, 1.7); gl_FragColor = vec4(mix(texture2D(tOld, vec2(.5)).r, t, uK)); }`;
 
-const F_FINAL = `uniform sampler2D tDepth, tScene, tBloom, tVol, tZ, tAO, tExpo; uniform float uBloom, uVig, uTime, uGrain, uAsp, uSharp, uMB, uAO, uWhite, uDaze, uCough; uniform vec2 uPx, uTan; uniform vec3 uTint, uShad, uHigh; uniform vec4 uShock[${N_SHOCK}]; uniform mat4 uCamW, uPVP; varying vec2 vUv;
+const F_FINAL = `uniform sampler2D tDepth, tScene, tBloom, tVol, tZ, tAO, tExpo; uniform float uFx, uBloom, uVig, uTime, uGrain, uAsp, uSharp, uMB, uAO, uWhite, uDaze, uCough; uniform vec2 uPx, uTan; uniform vec3 uTint, uShad, uHigh; uniform vec4 uShock[${N_SHOCK}]; uniform mat4 uCamW, uPVP; varying vec2 vUv;
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 tm(vec3 c) { return c / (1. + max(c.r, max(c.g, c.b))); } float lu(vec3 c) { return sqrt(dot(c, vec3(.299, .587, .114))); }
 void main() {
   vec2 uv = vUv;
   for (int i = 0; i < ${N_SHOCK}; i++) if (uShock[i].w > 0.) { vec2 d = (vUv - uShock[i].xy) * vec2(uAsp, 1.); float l = length(d), w = uShock[i].z * .28 + .01, k = 1. - smoothstep(0., w, abs(l - uShock[i].z)); uv -= (d / max(l, 1e-3)) / vec2(uAsp, 1.) * k * uShock[i].w; }
   if (uDaze > 0.) uv += vec2(sin(vUv.y * 9. + uTime * 5.), cos(vUv.x * 7. + uTime * 4.)) * .004 * uDaze;      // 被炸昏的時候畫面晃
   vec3 col = texture2D(tScene, uv).rgb; float z0 = texture2D(tZ, uv).g; float dF = texture2D(tDepth, uv).r; bool hand = dF < .0012; if (!hand && z0 < .51) { for (int i = 0; i < 4; i++) { float q = texture2D(tZ, uv + vec2(i < 2 ? -3. : 3., i == 0 || i == 2 ? -3. : 3.) * uPx).g; if (q > .51) { z0 = q; break; } } }
-  if (uSharp > 0.) { vec3 b = texture2D(tScene, uv + vec2(uPx.x, 0.)).rgb + texture2D(tScene, uv - vec2(uPx.x, 0.)).rgb + texture2D(tScene, uv + vec2(0., uPx.y)).rgb + texture2D(tScene, uv - vec2(0., uPx.y)).rgb, d = col - b * .25; col += clamp(d, -.12 * (col + .02), .12 * (col + .02)) * uSharp * 2.; }
+  float eg = 0.;
+  if (uFx > 0. && !hand || uFx > 1.) {                                              // 便宜的反鋸齒（FXAA）：沿著邊的方向抹一下
+    float ex = texture2D(tExpo, vec2(.5)).r; vec3 m = tm(col * ex); float lm = lu(m), a = lu(tm(texture2D(tScene, uv - uPx).rgb * ex)), b = lu(tm(texture2D(tScene, uv + vec2(uPx.x, -uPx.y)).rgb * ex)), c = lu(tm(texture2D(tScene, uv + vec2(-uPx.x, uPx.y)).rgb * ex)), d = lu(tm(texture2D(tScene, uv + uPx).rgb * ex)), lo = min(lm, min(min(a, b), min(c, d))), hi = max(lm, max(max(a, b), max(c, d)));
+    if (hi - lo > max(.025, hi * .10)) { eg = 1.; vec2 dr = vec2(c + d - a - b, a + c - b - d); dr = clamp(dr / (min(abs(dr.x), abs(dr.y)) + max((a + b + c + d) * .03125, .0078)), -8., 8.) * uPx;
+      vec3 A = .5 * (tm(texture2D(tScene, uv - dr * .1667).rgb * ex) + tm(texture2D(tScene, uv + dr * .1667).rgb * ex)), B = A * .5 + .25 * (tm(texture2D(tScene, uv - dr * .5).rgb * ex) + tm(texture2D(tScene, uv + dr * .5).rgb * ex)); float lb = lu(B); vec3 r = lb < lo || lb > hi ? A : B; col = r / max(1. - max(r.r, max(r.g, r.b)), .004) / ex; }
+  }
+  if (uSharp > 0. && eg < .5) { vec3 b = texture2D(tScene, uv + vec2(uPx.x, 0.)).rgb + texture2D(tScene, uv - vec2(uPx.x, 0.)).rgb + texture2D(tScene, uv + vec2(0., uPx.y)).rgb + texture2D(tScene, uv - vec2(0., uPx.y)).rgb, d = col - b * .25; col += clamp(d, -.12 * (col + .02), .12 * (col + .02)) * uSharp * 2.; }
   if (uMB > 0. && !hand) {                                                          // 動態模糊：只看鏡頭轉多快
     float z = min(z0, 200.); vec4 w = uCamW * vec4((vUv * 2. - 1.) * uTan * z, -z, 1.), c = uPVP * w; vec2 v = clamp((vUv - (c.xy / c.w * .5 + .5)) * uMB, -.03, .03);
     if (c.w > 0. && length(v / uPx) > 1.5) { float t = 1.; for (int i = 1; i <= 7; i++) { vec2 p = uv - v * (float(i) / 7. - .5 + (h21(vUv * 913. + uTime) - .5) * .14); float ok = step(.51, texture2D(tZ, p).g); col += texture2D(tScene, p).rgb * ok; t += ok; } col /= t; }
@@ -129,7 +136,7 @@ export class Post {
     this.mBright = mk(F_BRIGHT, { tSrc: T0(), tVol: T0(), uTexel: V2() }); this.mDown = mk(F_DOWN, { tSrc: T0(), uTexel: V2() }); this.mUp = mk(F_UP, { tSrc: T0(), uTexel: V2() }, { blending: THREE.AdditiveBlending, transparent: true });
     this.mAoB = mk(F_AOB, { tSrc: T0(), uDir: V2() }); this.mVB = mk(F_VBLUR, { tSrc: T0(), tZ: T0(), uDir: V2() }); this.mExpo = mk(F_EXPO, { tSrc: T0(), tVol: T0(), tOld: T0(), uK: F(1) });
     this.vu = { tZ: T0(), tShadow: T0(), tN: T0(), uTan: V2(), uCamW: M4(), uShM: M4(), uCam: V3(), uSunD: V3(), uSunC: V3(), uAmb: V3(), uLampC: V3(), uLampK: F(1), uSm: F(0), uDust: F(0.004), uStorm: F(0), uT: F(0), uSh: F(0), uLamp: V3s(N_LAMP), uFlash: V4s(N_FLASH), uFlashC: V3s(N_FLASH), uPuff: V4s(N_PUFF), uPd: { value: new Float32Array(N_PUFF) }, uNP: F(0) };
-    this.mFinal = mk(F_FINAL, { tDepth: T0(), tScene: T0(), tBloom: T0(), tVol: T0(), tZ: T0(), tAO: T0(), tExpo: T0(), uBloom: F(0.13), uVig: F(0.3), uTime: F(0), uGrain: F(0.016), uAsp: F(1), uSharp: F(0.4), uMB: F(0), uAO: F(0.9), uWhite: F(0), uDaze: F(0), uCough: F(0), uPx: V2(), uTan: V2(), uTint: V3(1), uShad: V3(1), uHigh: V3(1), uShock: V4s(N_SHOCK), uCamW: M4(), uPVP: M4() }, { toneMapped: true });
+    this.mFinal = mk(F_FINAL, { tDepth: T0(), tScene: T0(), tBloom: T0(), tVol: T0(), tZ: T0(), tAO: T0(), tExpo: T0(), uFx: F(0), uBloom: F(0.13), uVig: F(0.3), uTime: F(0), uGrain: F(0.016), uAsp: F(1), uSharp: F(0.4), uMB: F(0), uAO: F(0.9), uWhite: F(0), uDaze: F(0), uCough: F(0), uPx: V2(), uTan: V2(), uTint: V3(1), uShad: V3(1), uHigh: V3(1), uShock: V4s(N_SHOCK), uCamW: M4(), uPVP: M4() }, { toneMapped: true });
     this.mFinal.uniforms.uShad.value.set(0.97, 0.985, 1.05); this.mFinal.uniforms.uHigh.value.set(1.03, 1.0, 0.955);
     this.shocks = Array.from({ length: N_SHOCK }, () => ({ p: new THREE.Vector3(), t: 9, r: 1 })); this.sn = 0; this.mblur = 0.5; this.prev = new THREE.Matrix4(); this.fresh = true; this.sun = null;
   }
@@ -139,7 +146,7 @@ export class Post {
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: Q.msaa, depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     const m = (a, b) => new THREE.WebGLRenderTarget(Math.max(2, Math.round(a)), Math.max(2, Math.round(b)), { type: THREE.HalfFloatType, depthBuffer: false }); this.mips = []; let mw = w, mh = h; for (let i = 0; i < LEVELS; i++) { mw /= 2; mh /= 2; this.mips.push(m(mw, mh)); }
     const k = Math.min(0.5, 1200 / w); this.aoA = m(w * k, h * k); this.aoB = m(w * k, h * k); this.voA = m(w * Q.vr, h * Q.vr); this.voB = m(w * Q.vr, h * Q.vr); this.exA = m(2, 2); this.exB = m(2, 2);
-    this.mAo = mk(F_AO(Q.ao), { tDepth: T0(), uTan: V2(), uNF: V2(), uTexel: V2(), uPxK: F(1) }); this.mVol = mk(F_VOL(Q.vol), this.vu); this.vu.tN.value = noise3(); this.mFinal.uniforms.uAO.value = Q.ao ? 0.9 : 0; this.fresh = true;
+    this.mAo = mk(F_AO(Q.ao), { tDepth: T0(), uTan: V2(), uNF: V2(), uTexel: V2(), uPxK: F(1) }); this.mVol = mk(F_VOL(Q.vol), this.vu); this.vu.tN.value = noise3(); this.mFinal.uniforms.uAO.value = Q.ao ? 0.9 : 0; this.mFinal.uniforms.uFx.value = Q.msaa ? 0 : 2; this.fresh = true;
   }
   shock(x, y, z, r) { const s = this.shocks[this.sn]; this.sn = (this.sn + 1) % N_SHOCK; s.p.set(x, y, z); s.t = 0; s.r = r; }
   _q(mat, target) { this.tri.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }

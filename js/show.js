@@ -85,7 +85,7 @@ export const Show = {
     }
     const sm = S ? S.snap.s / 100 : 0.10, gg = S && this.state === 'play' && !this.out2 ? this.val('goggle') : 1, U = this.post.vu, dark = this.evt === 'dark'; this.smS = (this.smS ?? sm) + ((this.world.bare ? 0 : sm) - (this.smS ?? sm)) * Math.min(1, dt * (this.world.bare ? 3.5 : 1.5)); U.uSm.value = this.smS * Math.sqrt(gg); U.uStorm.value = this.world.storm || 0; this.ovT = Math.max(0, this.ovT - dt);
     this.world.update(dt, { mot: S ? upVal('motor', S.lv.motor) : 1, dark, storm: this.evt === 'storm', burn: this.ovT > 0 ? 1 : 0, fin: this.fin | 0, push: this.spot && this.spot.id === 'plunge' ? Math.min(1, (this.fixT || 0) / 1.1) : 0 }); U.uLampK.value = 2.3 * this.world.pw; { const q = this.world; if (this.ovT > 0 && Math.random() < dt * 9) F.smoke(q.chim.x + rnd(-0.2, 0.2), q.chim.y, q.chim.z + rnd(-0.2, 0.2), rnd(1, 1.8), rnd(2.5, 4.5), 2.4, 0.35, null, 0.8); if (!dark && q.exh && Math.random() < dt * 5) F.smoke(q.exh.x, q.exh.y, q.exh.z, 0.3, 1.6, 1.3, 0.3); }
-    if (S) { this.bT = (this.bT || 0) - dt; if (this.bT <= 0) { this.bT = 0.12; this.world.board(S.snap.r, S.snap.v); } } this.pile.update(dt); F.update(dt); this.r.info.reset(); this.post.render(this.scene, this.cam, dt);
+    if (S) { this.bT = (this.bT || 0) - dt; if (this.bT <= 0) { this.bT = 0.25; this.world.board(S.snap.r, S.snap.v); } } this.pile.update(dt); F.update(dt); this.shT = (this.shT || 0) - dt; if (this.shT <= 0) { this.shT = 0.032; this.r.shadowMap.needsUpdate = true; } this.r.info.reset(); this.post.render(this.scene, this.cam, dt);
   },
   // 飛在空中的：手丟的會彈，煙火砲打到東西就炸
   _shots(dt) {

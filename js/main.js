@@ -8,6 +8,7 @@ import { Pile } from './pile.js';
 import { Fx, Cords } from './fx.js';
 import { Post, QUALITY } from './post.js';
 import { View } from './view.js';
+import { Pace, refresh } from './pace.js';
 import { Avatar } from './avatar.js';
 import { Audio } from './audio.js';
 import { Player } from './player.js';
@@ -25,8 +26,8 @@ const COL = ['#ffcf7a', '#9fd3e8'], SUIT = [0x4a4f42, 0x2c4460], copy = (o) => J
 
 class Game {
   async boot() {
-    const o = this.opt = { q: 'high', sens: 1, fov: 80, vol: 0.8, mb: true, dim: false, ...store.get('opt', {}) }; if (q.has('q')) o.q = q.get('q'); this.pid = store.get('pid') || uid(); store.set('pid', this.pid); this.state = 'load'; const cv = this.cv = $('game'); this.store = store;
-    const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.info.autoReset = false;
+    const o = this.opt = { q: 'medium', sens: 1, fov: 80, vol: 0.8, mb: false, dim: false, fps: false, ...store.get('opt', {}) }; if (o.v !== 2) { o.v = 2; o.q = 'medium'; o.mb = false; delete o.auto; store.set('opt', o); } if (q.has('q')) o.q = q.get('q'); this.pid = store.get('pid') || uid(); store.set('pid', this.pid); this.state = 'load'; const cv = this.cv = $('game'); this.store = store;
+    const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.info.autoReset = false; this.pace = new Pace();
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0.02, 0.015, 0.012); this.cam = new THREE.PerspectiveCamera(o.fov, 1, 0.05, 900); this.cam.rotation.order = 'YXZ'; this.scene.add(this.cam); this.tex = new Tex(r);
     await Promise.race([document.fonts ? Promise.all([STEN, BIG, SLAB].map((f) => document.fonts.load(`900 60px ${f}`, 'ABC 0123')).concat(document.fonts.load('900 60px "Noto Sans TC"', '爆破工'))) : 0, new Promise((s) => setTimeout(s, 3500))]).catch(() => {});
     this.post = new Post(r); this.world = new World(this.scene, r); await this.world.build(this.tex); this.pile = new Pile(this.scene, this.tex); this.pile.solidH = this.world.solidH; const M = this.world.M; this.mats = { box: this.pile.mat, yellow: M.yellow, dark: M.dark, orange: M.orange || M.yellow, metal: M.metal || M.dark, rubber: M.rubber || M.dark, wood: M.wood || M.dark };
@@ -35,10 +36,10 @@ class Game {
     const U = this.post.vu; U.uSunD.value.copy(this.world.sunD); U.uSunC.value.set(1, 0.70, 0.42).multiplyScalar(4.2); U.uAmb.value.set(0.34, 0.29, 0.25); U.uLampC.value.set(1, 0.78, 0.5); U.uLampK.value = 2.3; this.world.lampPos.forEach((p, i) => U.uLamp.value[i].copy(p)); this.post.sun = this.world.sun;
     this.quality(o.q); { const c = buildPile(); this.pile.load(c, buildKinds(c)); } this.pile.update(0); for (let i = 0; i < FANS.length; i++) this.world.setFan(i, false, false); this.world.setBelt(0, 0, 0); this.view.rig.visible = false; this.menuCam(0); this.cam.updateMatrixWorld(); this.world.update(0.016, { mot: 1 }); this.world.bakeEnv([this.view.rig]); this.view.env(this.world.envIn);
     this.hud = new Hud((id) => this.do({ k: 'buy', id }), photos(this)); this._ui(); this._input(); this._netUp(); addEventListener('resize', () => this.size()); this.size();
-    await r.compileAsync(this.scene, this.cam).catch(() => {}); this.state = 'menu'; this.last = performance.now(); this.frame = this.frame.bind(this); requestAnimationFrame(this.frame); setInterval(() => { if (performance.now() - this.last > 180) this.bg(); }, 100); $('load').classList.add('off'); window.__game = this;
+    await this.warm(); this.pace.set(await refresh()); this.state = 'menu'; this.last = performance.now(); this.frame = this.frame.bind(this); requestAnimationFrame(this.frame); setInterval(() => { if (performance.now() - this.last > 180) this.bg(); }, 100); $('load').classList.add('off'); window.__game = this;
   }
-  quality(k) { const Q = QUALITY[k] || QUALITY.high; this.Q = Q; const s = this.world.sun; s.castShadow = Q.shadow > 0; if (Q.shadow && s.shadow.mapSize.x !== Q.shadow) { s.shadow.mapSize.set(Q.shadow, Q.shadow); if (s.shadow.map) { s.shadow.map.dispose(); s.shadow.map = null; } } this.fx.parts = Q.parts; this.size(); }
-  size() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, this.Q.pr); this.r.setPixelRatio(pr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = this.opt.fov; this.cam.updateProjectionMatrix(); this.post.configure(this.Q, Math.floor(w * pr), Math.floor(h * pr)); }
+  quality(k) { const Q = QUALITY[k] || QUALITY.high; this.Q = Q; const s = this.world.sun; s.castShadow = Q.shadow > 0; if (Q.shadow && s.shadow.mapSize.x !== Q.shadow) { s.shadow.mapSize.set(Q.shadow, Q.shadow); if (s.shadow.map) { s.shadow.map.dispose(); s.shadow.map = null; } } this.fx.parts = Q.parts; this.shT = 0; this.size(); }
+  size() { const w = innerWidth, h = innerHeight, pr = Math.max(0.7, Math.min(devicePixelRatio || 1, this.Q.pr) * this.pace.s); this.r.setPixelRatio(pr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = this.opt.fov; this.cam.updateProjectionMatrix(); this.post.configure(this.Q, Math.floor(w * pr), Math.floor(h * pr)); }
 
   // ───────── 選單 ─────────
   _saves() { return store.get('saves', {}); }
@@ -48,8 +49,8 @@ class Game {
     $('bSolo').onclick = () => { this.audio.start(); this.begin(this.cur, this.star0); this.lock(); }; $('bHost').onclick = async () => { this.audio.start(); this.err(''); try { await this.openRoom(); $('home').hidden = true; $('room').hidden = false; } catch (e) { this.err(e.message); } }; $('bGo').onclick = () => { if (this.state !== 'play') this.begin(this.cur, this.star0); this.lock(); }; $('bCopy').onclick = () => this.copy(); $('fJoin').onsubmit = (e) => { e.preventDefault(); this.audio.start(); this.join($('code').value.trim().toUpperCase()); };
     let sure = 0; $('bReset').onclick = () => { if (performance.now() - sure > 4000) { sure = performance.now(); $('bReset').textContent = '再按一次，刪掉這份進度'; return; } const s = this._saves(); delete s[this.cur.rid]; store.set('saves', s); home(); };
     $('bBack').onclick = () => { $('pause').hidden = true; this.lock(); }; $('bInv').onclick = async () => { try { if (!this.room) await this.openRoom(); this.copy(); } catch (e) { $('pauseRoom').textContent = e.message; } }; $('bQuit').onclick = () => { this.save(); location.hash = ''; location.reload(); };
-    $('sQ').innerHTML = ['low', 'medium', 'high'].map((k) => `<button data-q="${k}">${QUALITY[k].name}</button>`).join(''); const qb = () => $('sQ').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.q === o.q)); this.qb = qb; qb(); $('sQ').onclick = (e) => { const k = e.target.dataset.q; if (!k) return; o.q = k; o.auto = false; store.set('opt', o); qb(); this.quality(k); };
-    const sl = (id, k, f, fn) => { const e = $(id), out = e.parentElement.querySelector('output'), s = () => (out.textContent = f(o[k])); e.value = o[k]; s(); e.oninput = () => { o[k] = +e.value; s(); store.set('opt', o); if (fn) fn(); }; }; sl('sS', 'sens', (v) => v.toFixed(2)); sl('sF', 'fov', (v) => v + '°', () => this.size()); sl('sV', 'vol', (v) => Math.round(v * 100), () => this.audio.volume(o.vol)); const ck = (id, k, fn) => { $(id).checked = !!o[k]; $(id).onchange = () => { o[k] = $(id).checked; store.set('opt', o); fn(); }; fn(); }; ck('sM', 'mb', () => (this.post.mblur = o.mb ? 0.5 : 0)); ck('sD', 'dim', () => (this.fx.dim = o.dim ? 0.28 : 1));
+    $('sQ').innerHTML = ['low', 'medium', 'high'].map((k) => `<button data-q="${k}">${QUALITY[k].name}</button>`).join(''); const qb = () => $('sQ').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.q === o.q)); this.qb = qb; qb(); $('sQ').onclick = (e) => { const k = e.target.dataset.q; if (!k) return; o.q = k; o.auto = false; store.set('opt', o); qb(); this.pace.reset(); this.quality(k); this.warm(true); };
+    const sl = (id, k, f, fn) => { const e = $(id), out = e.parentElement.querySelector('output'), s = () => (out.textContent = f(o[k])); e.value = o[k]; s(); e.oninput = () => { o[k] = +e.value; s(); store.set('opt', o); if (fn) fn(); }; }; sl('sS', 'sens', (v) => v.toFixed(2)); sl('sF', 'fov', (v) => v + '°', () => this.size()); sl('sV', 'vol', (v) => Math.round(v * 100), () => this.audio.volume(o.vol)); const ck = (id, k, fn) => { $(id).checked = !!o[k]; $(id).onchange = () => { o[k] = $(id).checked; store.set('opt', o); fn(); }; fn(); }; ck('sM', 'mb', () => (this.post.mblur = o.mb ? 0.5 : 0)); ck('sP', 'fps', () => { $('fps').hidden = !o.fps; }); ck('sD', 'dim', () => (this.fx.dim = o.dim ? 0.28 : 1));
   }
   nm() { const v = $('name').value.trim(); store.set('name', v); return v; }
   left(s) { let n = (s.pool || 0) + (s.belt || []).length * PER; for (const v of unpack(s.count, NX * NZ)) n += v * PER; for (const k in s.players) { const p = s.players[k]; n += p.pouch + (p.load ? p.load.length : p.carry | 0) * PER; } return n; }
@@ -142,10 +143,24 @@ class Game {
     if (this.state === 'play' && this.net.connected) { this.pT = (this.pT || 0) - dt; if (this.pT <= 0) { this.pT = 0.06; const p = this.p, r = (v) => +v.toFixed(2); this.net.send('p', [r(p.x), r(p.y), r(p.z), r(p.yaw), r(p.pitch), this.tool, (p.flying ? 1 : 0) | (this.use ? 2 : 0) | (this.h.st === 'lit' ? 4 : 0), this.mine.load.join(''), this.val('cart'), this.mine.lv.flame | 0]); } }
   }
   frame(t) {
-    requestAnimationFrame(this.frame); const raw = (t - this.last) / 1000; if (raw <= 0) return; const dt = Math.min(0.05, raw); this.last = t; this.time += dt; if (this.sim) { let d = Math.min(1, raw); while (d > 0) { this.sim.tick(Math.min(0.05, d)); d -= 0.05; } this.pump(); } this.sync(dt); if (this.out2) this.outro(dt); else if (this.state === 'play') this.play(dt); else this.menuCam(dt); this.visual(dt); if (this.ft && this.state === 'play' && !document.hidden) this.auto(raw);
+    requestAnimationFrame(this.frame); const raw = (t - this.last) / 1000; if (raw <= 0) return; const dt = Math.min(0.05, raw); this.last = t; this.time += dt; if (this.sim) { let d = Math.min(1, raw); while (d > 0) { this.sim.tick(Math.min(0.05, d)); d -= 0.05; } this.pump(); } this.sync(dt); if (this.out2) this.outro(dt); else if (this.state === 'play') this.play(dt); else this.menuCam(dt); this.visual(dt); if (this.state === 'play' && !document.hidden && !this.out2) this.auto(raw);
   }
-  // 太慢就自動降一級畫質（只在使用者沒有自己選過時）
-  auto(raw) { if (this.opt.auto === false || q.has('q')) return; this.ft.push(raw); if (this.ft.length < 260) return; const a = this.ft.slice(80).sort((x, y) => x - y)[90]; this.ft = []; const l = ['low', 'medium', 'high'], i = l.indexOf(this.opt.q); if (a > 0.024 && i > 0) { this.opt.q = l[i - 1]; store.set('opt', this.opt); this.qb(); this.quality(this.opt.q); this.hud.toast(`畫面有點慢，畫質降到「${QUALITY[this.opt.q].name}」`); } else this.ft = null; }
+  // 格數跟不上螢幕就自動降解析度；降到底還是慢，再降一級畫質（使用者自己選的那一級不動）
+  auto(raw) {
+    if (this.opt.fps && (this.fpT = (this.fpT || 0) + raw) > 0.5) { this.fpT = 0; $('fps').textContent = this.pace.fps ? `${this.pace.fps} 格　解析度 ${Math.round(this.pace.s * 100)}%` : ''; }
+    if (q.has('q') && !q.has('auto')) return; const k = this.pace.push(raw); if (!k) return; if (k === 's') return this.size();
+    const l = ['low', 'medium', 'high'], i = l.indexOf(this.opt.q); if (i > 0 && this.opt.auto !== false) { this.opt.q = l[i - 1]; store.set('opt', this.opt); this.qb(); this.pace.reset(); this.quality(this.opt.q); this.warm(true); this.hud.toast(`畫面有點慢，畫質改成「${QUALITY[this.opt.q].name}」`); }
+  }
+  // 開場先把每一樣東西都真的畫一次（工具、朋友、炸藥、煙火、油桶），顯示卡才會提早準備好；不然第一次拿出來會卡一秒。
+  // 燈的數量不能變：平常沒開的東西裡如果有燈，這時候也要關著
+  async warm(quick) {
+    const r = this.r, S = this.scene, keep = []; if (!quick) { this.spare = new Avatar(S, this.mats, SUIT[1], false, this.tex); this.addC4('warm', 0, 0, 0, ''); this.cords.set('warm', [[0, 0, 0, 0.5, 0], [1, 0, 1, 0.5, 0]]); }
+    // 鐵絲網、格柵：畫面上用半透明（遠看才不會破碎閃爍），影子還是一格一格的洞
+    if (!quick) S.traverse((o) => { const m = o.material; if (o.isMesh && m.userData && m.userData.holes) o.customDepthMaterial = m.userData.dm ||= new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: m.userData.holes, side: THREE.DoubleSide }); });
+    const on = new Set(); S.traverseVisible((o) => { if (o.isLight) on.add(o); }); S.traverse((o) => { if (o.isLight) { if (!on.has(o)) { keep.push([o, o.visible, 0, -1]); o.visible = false; } return; } keep.push([o, o.visible, o.frustumCulled, o.isInstancedMesh ? o.count : -1]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; });
+    try { r.setRenderTarget(this.post.rt); if (!quick) await r.compileAsync(S, this.cam); r.shadowMap.needsUpdate = true; for (let i = 0; i < 2; i++) this.post.render(S, this.cam, 0.016); const g = r.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); } catch (e) { console.warn(e); }
+    for (const [o, v, f, n] of keep) { o.visible = v; if (!o.isLight) o.frustumCulled = f; if (n >= 0) o.count = n; } r.setRenderTarget(null); if (!quick) { this.spare.g.visible = false; this.delC4('warm'); this.cords.del('warm'); } this.post.fresh = true; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true; this.last = performance.now(); this.pace.skip(1);
+  }
   menuCam(dt) { this.mt = (this.mt || 0) + dt; const a = Math.sin(this.mt * 0.06), c = this.cam; c.position.set(9.5 + a * 1.6, 2.5 + Math.sin(this.mt * 0.1) * 0.2, 42.5 + a * 0.8); c.rotation.set(0.075, 0.62 + a * 0.03, 0); }
 }
 for (const m of [Act, Show]) Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(m));

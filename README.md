@@ -43,6 +43,9 @@ node tests/fly.mjs          # 站多遠會被炸飛
 cd tests && npm install     # 下面這些要用到 Chrome
 node two.mjs                # 兩個人一起玩（同一台電腦）；加 rtc 走真的網路連線
 node input.mjs              # 用真的滑鼠鍵盤從頭走到結算
+node pace.mjs               # 自動調解析度的規則（不用瀏覽器）
+node smooth.mjs medium      # 每秒幾格、有沒有突然頓一下
+node hitch.mjs              # 把每樣東西用過一遍，抓第一次使用會卡的
 node perf.mjs high 1.5      # 一格要幾毫秒
 node cost.mjs high 1.5 out  # 哪一段最花顯示卡（in 屋裡、out 戶外，後面加 mat 看材質）
 ```

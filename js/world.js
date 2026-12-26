@@ -10,7 +10,14 @@ import { INSIDE } from './inside.js';
 // 機庫：地板、鋼架、窗戶、吊燈、空橋、裝備庫、電子看板、排風扇、輸送帶、雜物。外面的場地在 yard.js，貨堆在 pile.js。
 const HX = W / 2, HZ = D / 2;
 // 天光只在外面是滿的，屋裡只剩一點點，越靠近大門越亮（所有材質共用）
-{ const C = THREE.ShaderChunk; { const [h, ...r] = C.lights_fragment_begin.split('#pragma unroll_loop_end'); C.lights_fragment_begin = [h.replace('RE_Direct( directLight', 'if ( directLight.visible ) RE_Direct( directLight'), ...r].join('#pragma unroll_loop_end'); }   // 沒亮的、照不到的火光燈直接跳過
+// 每一種材質都會把場景裡的每一盞燈算一遍。照不到的（太遠、在光錐外面、沒亮、背對太陽）直接跳過，這是最省的一步。
+// 陰影：原本一個像素查 25 次陰影圖，改成 9 次，邊緣一樣是軟的
+{ const C = THREE.ShaderChunk, SKIP = 'if ( directLight.visible ) RE_Direct( directLight'; C.lights_fragment_begin = C.lights_fragment_begin.split('#pragma unroll_loop_end').map((q, i) => (i < 2 ? q.replace('RE_Direct( directLight', SKIP) : q.replace('( directLight.visible && receiveShadow )', '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0. )'))).join('#pragma unroll_loop_end');
+  { const k = C.shadowmap_pars_fragment, a = k.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )'), b = k.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', a); if (a > 0 && b > a) C.shadowmap_pars_fragment = k.slice(0, a) + `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+    vec2 tx = 1. / shadowMapSize, sq = shadowCoord.xy * shadowMapSize - 1., sj = floor( sq ), sf = sq - sj, sb = ( sj + .5 ) * tx; float sz = shadowCoord.z;
+    #define SC( x, y ) texture2DCompare( shadowMap, sb + vec2( x, y ) * tx, sz )
+    shadow = ( ( 1. - sf.y ) * ( ( 1. - sf.x ) * SC( 0., 0. ) + SC( 1., 0. ) + sf.x * SC( 2., 0. ) ) + ( 1. - sf.x ) * SC( 0., 1. ) + SC( 1., 1. ) + sf.x * SC( 2., 1. ) + sf.y * ( ( 1. - sf.x ) * SC( 0., 2. ) + SC( 1., 2. ) + sf.x * SC( 2., 2. ) ) ) * .25;
+  ` + k.slice(b); }
   C.lights_pars_begin = INSIDE + '\n' + C.lights_pars_begin;
   C.lights_fragment_begin = 'vec3 wPos = transpose(mat3(viewMatrix)) * (-vViewPosition) + cameraPosition; float inK = insideK(wPos); vec3 skyK = mix(vec3(1.), vec3(.30, .245, .20), inK);\n' + C.lights_fragment_begin.replace('getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * skyK;');
   C.lights_fragment_maps = C.lights_fragment_maps + '\n#if defined( USE_ENVMAP ) && defined( STANDARD ) && !defined( YARD ) && defined( RE_IndirectDiffuse )\n iblIrradiance *= mix(2.6, 1., inK);\n#if defined( RE_IndirectSpecular )\n radiance *= mix(2.6, 1., inK);\n#endif\n#endif\n'; }
@@ -96,7 +103,7 @@ export class World {
   // ── 空橋和樓梯 ──
   _walk() {
     const st = new Geo(0.6), gr = new Geo(1), rl = new Geo(1), [c, x] = cv(128, 128); x.clearRect(0, 0, 128, 128); x.fillStyle = '#8b8d8c'; for (let i = 0; i < 128; i += 16) { x.fillRect(i, 0, 5, 128); x.fillRect(0, i, 128, 4); } const gt = this.tex.canvas(c, true, true); gt.repeat.set(2.6, 2.6);
-    const gm = new THREE.MeshStandardMaterial({ map: gt, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.7 });
+    const gm = new THREE.MeshStandardMaterial({ map: gt, transparent: true, alphaTest: 0.04, depthWrite: false, userData: { holes: 0.4 }, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.7 });
     for (const [x0, z0, x1, z1, y] of PLATS) { const lx = x1 - x0 > z1 - z0; gr.quad(V(x0, y, z1), V(x1, y, z1), V(x1, y, z0), V(x0, y, z0), V(0, 1, 0), x1 - x0, z1 - z0); for (const s of lx ? [z0, z1] : [x0 + 0.06, x1]) lx ? st.box((x0 + x1) / 2, y - 0.08, s, x1 - x0, 0.2, 0.08) : st.box(s, y - 0.08, (z0 + z1) / 2, 0.08, 0.2, z1 - z0); const L = lx ? x1 - x0 : z1 - z0; for (let q = 0.6; q < L; q += 1.2) lx ? st.box(x0 + q, y - 0.1, (z0 + z1) / 2, 0.06, 0.1, z1 - z0) : st.box((x0 + x1) / 2, y - 0.1, z0 + q, x1 - x0, 0.1, 0.06); }
     const rail = (a, b) => { const l = a.distanceTo(b), n = Math.max(1, Math.round(l / 1.45)); for (let i = 0; i <= n; i++) { const p = a.clone().lerp(b, i / n); rl.box(p.x, p.y + 0.5, p.z, 0.045, 1.0, 0.045); } for (const y of [0.52, 1.0]) rl.rod(a.clone().setY(a.y + y), b.clone().setY(b.y + y), y > 0.9 ? 0.026 : 0.018, 8); rl.beam(a.clone().setY(a.y + 0.06), b.clone().setY(b.y + 0.06), 0.012, 0.12); };
     const [A, B] = PLATS, y = A[4]; rail(V(A[2] - 0.05, y, A[1] + 0.05), V(A[2] - 0.05, y, B[1])); rail(V(A[2] - 0.05, y, B[3]), V(A[2] - 0.05, y, A[3])); rail(V(A[0] + 0.1, y, A[1] + 0.05), V(A[2] - 0.05, y, A[1] + 0.05)); for (const z of [B[1] + 0.05, B[3] - 0.05]) rail(V(B[0], y, z), V(B[2], y, z)); for (const X of [-13.2, -6.4, 0, 6.4, 13.2]) for (const z of [B[1] + 0.05, B[3] - 0.05]) rl.rod(V(X, y, z), V(X, 9.45, z * 0.2 + 3.0 * 0.8), 0.022, 8);
