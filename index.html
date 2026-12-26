@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>一百萬發</title>
-<meta name="description" content="兩個品管員、一萬盒鞭炮，全部點完才能下班。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='9' width='11' height='21' rx='2' fill='%23b5151b'/%3E%3Crect x='11' y='12' width='11' height='3' fill='%23f2c14e'/%3E%3Crect x='11' y='24' width='11' height='3' fill='%23f2c14e'/%3E%3Cpath d='M16.500 9c0-4 4-3 5-6' stroke='%23638f3a' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<title>一百萬發 ONE MILLION BANGS</title>
+<meta name="description" content="兩個爆破工、一座沙漠機庫、一百萬發炸藥。全部炸完才能下班。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1l15 15-15 15L1 16z' fill='%23ea5a17'/%3E%3Cpath d='M16 4l12 12-12 12L4 16z' fill='none' stroke='%23161310' stroke-width='1.500'/%3E%3Cpath d='M16 7l2 5 5-2-2 5 4 3-5 1 0 4-4-3-4 3 0-4-5-1 4-3-2-5 5 2z' fill='%23161310'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Big+Shoulders+Display:wght@700;800;900&family=Big+Shoulders+Stencil:wght@800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
@@ -16,38 +16,43 @@
 <canvas id="game"></canvas>
 
 <div id="hud" hidden>
+  <div id="marks"></div>
   <div id="top"><div class="rem"><b id="rem">1,000,000</b><span>發</span></div><div class="bar"><i id="remBar"></i></div><div class="sub"><span id="rate"></span><span id="mate"></span></div></div>
-  <div id="cash"><small>公款</small><b id="money">$0</b><em id="gain"></em></div>
-  <div id="smoke"><small>煙</small><div class="tube"><i id="smokeBar"></i></div><span id="fanTxt"></span></div>
-  <div id="tools"></div>
+  <div id="evt" aria-live="polite"></div>
+  <div id="smoke"><small>煙</small><div class="tube"><i id="smokeBar"></i></div><p><span id="fanTxt"></span><span id="beltTxt"></span></p></div>
+  <div id="cash"><div id="heat"><small>熱度</small><div id="heatBar"></div><b id="heatX">×1.0</b></div><b id="money">$0</b><em id="gain"></em></div>
+  <div id="tools"></div><div id="keys"></div>
   <div id="cross"><i></i><svg id="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26"/><circle id="ringV" cx="32" cy="32" r="26"/></svg></div>
   <div id="hint"></div>
   <div id="combo"></div>
   <div id="toast" aria-live="polite"></div>
-  <div id="task"></div>
+  <div id="side"><div id="job"></div><div id="task"></div></div>
   <div id="flyTxt"></div>
+  <div id="count"></div>
+  <div id="cards" hidden><h3 id="cardsT"></h3><ol id="cardsL"></ol><p id="cardsH"></p></div>
 </div>
+<div id="out" hidden></div>
 
 <div id="shop" class="ov" hidden>
   <div class="sheet">
-    <header><h2>採購單</h2><p id="shopNote">公款兩個人一起用；工具和裝備各買各的。</p><b id="shopMoney">$0</b><button class="x" data-close aria-label="關閉">關閉 <kbd>B</kbd></button></header>
+    <header><h2>裝備庫</h2><p>公款兩個人一起用；武器、搬運車和身上的裝備各買各的。</p><b id="shopMoney">$0</b><button class="x" data-close aria-label="關閉">關閉 <kbd>B</kbd></button></header>
     <div id="shopList"></div>
   </div>
 </div>
 
 <div id="menu" class="ov">
   <div class="cover">
-    <div class="ttl"><h1><span>一</span><span>百</span><span>萬</span><span>發</span></h1><p>你們是鞭炮工廠的品管員。公司規定每一發都要響過才能出貨，倉庫裡有一萬盒，點完鐵門才會開。</p></div>
+    <div class="ttl"><h1><span>ONE</span><span>MILLION</span><span>BANGS</span></h1><h2>一百萬發</h2><p>沙漠裡有一座塞滿炸藥的機庫，合約上寫著：一發都不准留。兩個爆破工，全部炸完才能下班。</p></div>
     <div class="acts" id="home">
-      <button class="big" id="bSolo"><b id="soloT">開始上工</b><small id="soloS">先自己點，朋友隨時可以加入</small></button>
+      <button class="big" id="bSolo"><b id="soloT">開始上工</b><small id="soloS">先自己炸，朋友隨時可以加入</small></button>
       <button class="big alt" id="bHost"><b>跟朋友一起</b><small>開一個房間，把連結傳給朋友</small></button>
       <form id="fJoin"><label for="code">朋友給你房號？</label><input id="code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="ABCDE"><button>加入</button></form>
-      <div class="row"><label>名字 <input id="name" maxlength="8" placeholder="品管員"></label><button class="lnk" data-open="set">設定</button><button class="lnk" data-open="how">怎麼玩</button><button class="lnk" id="bReset" hidden>重新開始一輪</button></div>
+      <div class="row"><label>名字 <input id="name" maxlength="8" placeholder="爆破工"></label><button class="lnk" data-open="set">設定</button><button class="lnk" data-open="how">怎麼玩</button><button class="lnk" id="bReset" hidden>重新開始一輪</button></div>
     </div>
     <div class="acts" id="room" hidden>
       <p class="rl">房號</p><div class="code" id="roomCode">-----</div>
       <button class="big" id="bCopy"><b>複製邀請連結</b><small>朋友點開就會直接進來</small></button>
-      <button class="big alt" id="bGo"><b>先開始點</b><small id="roomS">等朋友加入中…</small></button>
+      <button class="big alt" id="bGo"><b>先開始炸</b><small id="roomS">等朋友加入中…</small></button>
     </div>
     <p id="err" role="alert"></p>
   </div>
@@ -63,14 +68,14 @@
 </div></div></div>
 
 <div id="how" class="ov" hidden><div class="sheet small"><header><h2>怎麼玩</h2><button class="x" data-close aria-label="關閉">關閉</button></header><div class="how">
-  <dl><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路，<kbd>Shift</kbd> 跑，<kbd>空白</kbd> 跳</dd><dt>滑鼠左鍵</dt><dd>用手上的工具，全部只用左鍵</dd><dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>換工具（<kbd>Q</kbd> 換下一個）</dd><dt><kbd>E</kbd></dt><dd>開一盒鞭炮、修風扇</dd><dt><kbd>B</kbd></dt><dd>採購</dd><dt><kbd>Esc</kbd></dt><dd>放開滑鼠、回選單</dd></dl>
-  <ul><li>鞭炮<b>按住點火、放開丟出去</b>。在空中炸開（空爆）錢比較多，連續空爆更多；握太久會炸在手上。</li><li>拿到<b>試放區</b>（地上黃黑框）點，每發三倍，火花也不會亂燒。</li><li>火花跳到旁邊會<b>亂燒</b>，發數照扣，但沒有錢。</li><li>煙太濃就買排風扇。風扇會卡住，走過去按住 <kbd>E</kbd> 修。</li><li>鞭炮丟到<b>引線</b>旁邊也點得著，可以站遠一點引爆。</li></ul>
+  <dl><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>走路，<kbd>Shift</kbd> 跑，<kbd>空白</kbd> 跳</dd><dt>滑鼠左鍵</dt><dd>用手上的工具，全部只用左鍵</dd><dt><kbd>1</kbd>–<kbd>7</kbd></dt><dd>換工具（<kbd>Q</kbd> 換下一個）</dd><dt><kbd>E</kbd></dt><dd>開一箱、修東西、按起爆器</dd><dt><kbd>F</kbd></dt><dd>引爆黏好的遙控炸藥</dd><dt><kbd>C</kbd>　<kbd>G</kbd></dt><dd>合約、黃金箱特技</dd><dt><kbd>B</kbd></dt><dd>裝備庫</dd><dt><kbd>Esc</kbd></dt><dd>放開滑鼠、回選單</dd></dl>
+  <ul><li><b>按住點火、放開丟出去</b>。在空中炸開（空爆）錢比較多，連續空爆更多；握太久會炸在手上。</li><li>門外的<b>爆破坑</b>每發三倍，火花也不會亂燒。屋裡的火花會跳去旁邊亂燒，那種沒有錢。</li><li>一直有東西在炸，<b>熱度</b>就一直升，最高 ×2.5。停下來就掉。</li><li><b>迫擊煙火</b>（WIDOWMAKER）搬到戶外放是三倍；<b>炸藥</b>（DYNAMITE）點了只有一秒可以跑；<b>受潮的</b>噴槍點不著。</li><li>貨堆裡藏了 10 箱<b>黃金箱</b>，找到一箱選一項永久特技。</li><li>剩最後十萬發的時候，去外面的掩體按下起爆器。</li></ul>
 </div></div></div>
 
 <div id="pause" class="ov" hidden><div class="sheet small"><header><h2>休息一下</h2></header><div class="acts"><button class="big" id="bBack"><b>繼續</b></button><div class="row"><button class="lnk" data-open="set">設定</button><button class="lnk" data-open="how">怎麼玩</button><button class="lnk" id="bInv">邀請朋友</button><button class="lnk" id="bQuit">存檔並回主選單</button></div><p id="pauseRoom"></p></div></div></div>
 
-<div id="end" class="ov" hidden><div class="sheet"><header><h2>試放完畢</h2></header><div id="endBody"></div></div></div>
-<div id="load"><b>搬貨中…</b><span id="loadT"></span></div>
+<div id="end" class="ov" hidden><div class="sheet mid"><header><h2>一發不剩</h2></header><div id="endBody"></div></div></div>
+<div id="load"><b>裝填中</b><span id="loadT"></span></div>
 <div id="white"></div>
 
 <script src="vendor/peerjs.min.js"></script>
