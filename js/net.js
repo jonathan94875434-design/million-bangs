@@ -11,6 +11,19 @@ const ICE = { iceServers: [
 const JOIN_TIMEOUT = 30000;   // 跨國走中繼比較慢，不要太早放棄
 const DEAD_MS = 8000;         // 這麼久沒收到對方任何東西就當作斷線
 
+// PeerJS 的 JSON 通道一次最多 16 KB，超過就整條斷掉。進場資料和存檔比這大 → 切成一段一段送，對面接回來。
+// 4000 個字：中文一個字 3 位元組、引號會多一個反斜線，都還在 16 KB 以內
+const CUT = 4000, CUTS = 200;
+const cut = (send) => (m) => { const s = JSON.stringify(m); if (s.length <= CUT) return send(m); const n = Math.ceil(s.length / CUT); for (let i = 0; i < n; i++) send(['cut', i, n, s.slice(i * CUT, (i + 1) * CUT)]); };
+// 接回來：還沒收齊回 null
+const glue = (l, m) => {
+  if (!Array.isArray(m) || m[0] !== 'cut') return m;
+  const [, i, n, s] = m; if (typeof s !== 'string' || !(n > 1 && n <= CUTS)) return null;
+  if (i === 0) l.cut = []; if (!l.cut || l.cut.length !== i) { l.cut = null; return null; }
+  l.cut.push(s); if (l.cut.length < n) return null;
+  const all = l.cut.join(''); l.cut = null; try { return JSON.parse(all); } catch { return null; }
+};
+
 // 連線層（沿用 RUBBLE 的做法）。兩種通道，介面一樣：
 //   peer  — WebRTC 點對點（PeerJS 公用訊號伺服器），正式玩用
 //   local — 同一台電腦開好幾個分頁（BroadcastChannel），測試用，網址加 ?local=1
@@ -50,7 +63,7 @@ export class Net {
   // 房主收到某位訪客的訊息
   _recvFrom(slot, msg) {
     const l = this.links.get(slot); if (!l || !Array.isArray(msg)) return;
-    l.lastRecv = performance.now();
+    l.lastRecv = performance.now(); if (!(msg = glue(l, msg))) return;
     if (msg[0] === 'bye') { this._dropSlot(slot); return; }
     if (msg[0] === 'ping') { l.send(['pong', msg[1]]); return; }
     if (msg[0] === 'pong') { l.ping = Math.round(performance.now() - msg[1]); this.ping = Math.max(...[...this.links.values()].map((x) => x.ping || 0)); return; }
@@ -60,7 +73,7 @@ export class Net {
   // 訪客收到房主的訊息
   _recv(msg) {
     if (!Array.isArray(msg) || !this.host_) return;
-    this.host_.lastRecv = performance.now();
+    this.host_.lastRecv = performance.now(); if (!(msg = glue(this.host_, msg))) return;
     if (msg[0] === 'bye') { this._closed(); return; }
     if (msg[0] === 'full') { this._full && this._full(); this._closed(); return; }
     if (msg[0] === 'ping') { this.host_.send(['pong', msg[1]]); return; }
@@ -139,7 +152,7 @@ export class Net {
       peer.on('connection', (conn) => {
         const slot = this._freeSlot();
         if (slot < 0) { conn.on('open', () => { try { conn.send(['full']); } catch { /* 忽略 */ } setTimeout(() => conn.close(), 400); }); return; }   // 房間已滿
-        this._addLink(slot, { send: (m) => conn.send(m), close: () => conn.close(), dead: () => !conn.open, peerId: conn.peer });
+        this._addLink(slot, { send: cut((m) => conn.send(m)), close: () => conn.close(), dead: () => !conn.open, peerId: conn.peer });
         conn.on('open', () => this._linkOpen(slot));
         conn.on('data', (d) => this._recvFrom(slot, d));
         const gone = () => { const l = this.links.get(slot); if (l && l.peerId === conn.peer) this._dropSlot(slot); };
@@ -179,7 +192,7 @@ export class Net {
           pc.addEventListener('icecandidate', (e) => { if (e.candidate && e.candidate.type) kinds.add(e.candidate.type); });
           pc.addEventListener('iceconnectionstatechange', () => { ice = pc.iceConnectionState; if (ice === 'failed') fail(why()); });
         }
-        const link = this.host_ = { send: (m) => conn.send(m), close: () => conn.close(), open: false, lastRecv: performance.now(), peerId: conn.peer };
+        const link = this.host_ = { send: cut((m) => conn.send(m)), close: () => conn.close(), open: false, lastRecv: performance.now(), peerId: conn.peer };
         conn.on('open', () => { link.open = true; link.lastRecv = performance.now(); step('連上了，等房主分配位子…'); });
         conn.on('data', (d) => this._recv(d));
         const gone = () => { if (this.host_ === link) { link.open = false; this._closed(); } };
@@ -205,7 +218,7 @@ export class Net {
         const slot = this._freeSlot();
         if (slot < 0) { bc.postMessage({ to: d.g, m: ['full'] }); return; }
         byG.set(d.g, slot);
-        this._addLink(slot, { send: (m) => bc.postMessage({ to: d.g, m }), close: () => bc.postMessage({ to: d.g, sys: 'bye' }), g: d.g });
+        this._addLink(slot, { send: cut((m) => bc.postMessage({ to: d.g, m })), close: () => bc.postMessage({ to: d.g, sys: 'bye' }), g: d.g });
         bc.postMessage({ to: d.g, sys: 'welcome' });
         this._linkOpen(slot);
       } else if (byG.has(d.g)) {
@@ -220,7 +233,7 @@ export class Net {
   _joinLocal(code) {
     this.mode = 'local';
     const bc = this.bc = new BroadcastChannel(NET.PREFIX + code), g = Math.random().toString(36).slice(2, 10);
-    const link = this.host_ = { send: (m) => bc.postMessage({ g, m }), close: () => bc.postMessage({ g, sys: 'bye' }), open: false, lastRecv: performance.now() };
+    const link = this.host_ = { send: cut((m) => bc.postMessage({ g, m })), close: () => bc.postMessage({ g, sys: 'bye' }), open: false, lastRecv: performance.now() };
     return new Promise((resolve, reject) => {
       const iv = setInterval(() => bc.postMessage({ g, sys: 'join' }), 250);
       const to = setTimeout(() => { clearInterval(iv); reject(new Error('找不到本機房間')); }, 8000);
