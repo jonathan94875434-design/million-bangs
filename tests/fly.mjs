@@ -1,0 +1,6 @@
+// 站多遠會被炸飛、飛多遠（不用瀏覽器）
+import { Player } from '../js/player.js'; import { UP } from '../js/data.js';
+let ok = 0, bad = 0; const T = (n, v, x = '') => { v ? ok++ : bad++; console.log(v ? '過  ' : '沒過', n, x); };
+const run = (S, R, dist, armor = 1, n = 1) => { const p = new Player(() => 0); Object.assign(p, { x: 0, y: 0, z: 0 }); let fly = false, far = 0, hi = 0; for (let i = 0; i < 600; i++) { if (i < n * 5 && i % 5 === 0) { const dx = p.x, dy = p.y + 0.9 - 0.2, dz = p.z + dist, l = Math.hypot(dx, dy, dz); if (l < R) fly = p.blast(dx, dy, dz, S * (1 - l / R) * armor) || fly; } p.update(1 / 60, { f: 0, r: 0 }, 1); hi = Math.max(hi, p.y); far = Math.max(far, Math.hypot(p.x, p.z)); if (![p.x, p.y, p.z].every(Number.isFinite)) return null; } return { fly, far: +far.toFixed(1), hi: +hi.toFixed(1) }; };
+const a = run(17, 3.8, 1), b = run(17, 3.8, 2), c = run(17, 3.8, 3.2), d = run(17, 3.8, 5), e = run(20, 5, 1.5, 1, 20), g = run(17, 3.8, 1, UP.armor.val[2]), J = JSON.stringify;
+T('貼著一盒：炸飛', a.fly && a.far > 3, J(a)); T('兩公尺：還是會飛', b.fly, J(b)); T('退三步：只是踉蹌', !c.fly, J(c)); T('五公尺外：沒事', d.far < 0.05, J(d)); T('大連環：飛很遠但不會飛出倉庫', e.fly && e.far > 8 && e.far < 45 && e.hi < 11, J(e)); T('頂級防爆衣：站得住', !g.fly, J(g)); console.log(`${ok} 過、${bad} 沒過`); process.exit(bad ? 1 : 0);

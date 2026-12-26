@@ -1,0 +1,7 @@
+// 哪一段最花顯示卡：逐項關掉，看一格少幾毫秒。node cost.mjs [畫質] [像素比]
+import { done, serve, launch, open } from './lib.mjs'; const [ql = 'high', dpr = '2'] = process.argv.slice(2), s = await serve(), b = await launch(1512, 860, +dpr), log = [], p = await open(b, `${s.base}?nolock=1&q=${ql}`, log);
+const r = await p.evaluate(async (ql) => {
+  const g = window.__game, gl = g.r.getContext(), px = new Uint8Array(4), o = {}, sl = (m) => new Promise((k) => setTimeout(k, m)), { QUALITY } = await import('./js/post.js'), Q0 = { ...QUALITY[ql] }; document.getElementById('bSolo').click(); await sl(500); g.frame = () => {}; await sl(40);
+  const m1 = () => { const a = []; for (let k = 0; k < 14; k++) { const t = performance.now(); g.visual(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); a.push(performance.now() - t); } a.sort((x, y) => x - y); return a[4]; };
+  const set = (d) => { QUALITY[ql] = { ...Q0, ...d }; g.quality(ql); for (let i = 0; i < 3; i++) g.visual(0.016); }; const C = { 全部: {}, 不反鋸齒: { msaa: 0 }, 反鋸齒二倍: { msaa: 2 }, 無接觸陰影: { ao: 0 }, 體積煙取十點: { vol: 10 }, 陰影小一點: { shadow: 2048 }, 解析度一點五: { pr: 1.5 }, 解析度一點二五: { pr: 1.25 } }; for (const n in C) { set(C[n]); o[n] = +m1().toFixed(1); await sl(5); } set({}); const L = [...g.world.flash]; L.forEach((l) => (l.visible = false)); g.visual(0.016); o['無火光燈'] = +m1().toFixed(1); L.forEach((l) => (l.visible = true)); o['再量全部'] = +m1().toFixed(1); return o;
+}, ql).catch((e) => e.message); console.log(ql, JSON.stringify(r)); if (log.length) console.log(log.slice(0, 3).join('\n').slice(0, 400)); await done(b, s);
